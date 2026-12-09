@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>潮汕圣杯 · 3D 物理交互</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js for 3D Rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Cannon.js for 3D Rigid-Body Physics -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+  <!-- Tone.js for Procedural Wooden Sound Synthesis -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+
+  <!-- Google Fonts: Inter + Noto Serif SC for refined editorial Chinese typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ==========================================================================
+       Base & Theme Variables
+       ========================================================================== */
+    :root {
+      --bg-color: #ffffff;
+      --ui-text: #18181b;
+      --ui-muted: #71717a;
+      --ui-surface: rgba(255, 255, 255, 0.78);
+      --ui-border: rgba(24, 24, 27, 0.08);
+      --ui-shadow: 0 12px 36px -8px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
+      --crimson: #c8161d;
+      --crimson-dark: #9e1015;
+    }
+
+    body.dark-ui {
+      --ui-text: #f4f4f5;
+      --ui-muted: #a1a1aa;
+      --ui-surface: rgba(24, 24, 27, 0.72);
+      --ui-border: rgba(255, 255, 255, 0.12);
+      --ui-shadow: 0 14px 40px -8px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-color);
+      color: var(--ui-text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      transition: background-color 0.35s ease, color 0.35s ease;
+    }
+
+    .font-serif-sc {
+      font-family: 'Noto Serif SC', "Songti SC", "STSong", Georgia, serif;
+    }
+
+    /* Fullscreen 3D Canvas Container */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Glassmorphic Minimal UI Surfaces */
+    .glass-panel {
+      background: var(--ui-surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--ui-border);
+      box-shadow: var(--ui-shadow);
+      transition: background-color 0.35s ease, border-color 0.35s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+
+    /* Primary Toss Button (Lacquer Red) */
+    .btn-toss {
+      background: linear-gradient(145deg, #de222a 0%, #b81219 100%);
+      color: #ffffff;
+      box-shadow: 0 8px 22px -4px rgba(200, 22, 29, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.32);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, filter 0.2s ease;
+    }
+
+    .btn-toss:hover:not(:disabled) {
+      filter: brightness(1.06);
+      box-shadow: 0 12px 26px -4px rgba(200, 22, 29, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.38);
+      transform: translateY(-1px);
+    }
+
+    .btn-toss:active:not(:disabled) {
+      transform: scale(0.96) translateY(0);
+      box-shadow: 0 4px 12px -2px rgba(200, 22, 29, 0.38);
+    }
+
+    .btn-toss:disabled {
+      opacity: 0.72;
+      cursor: wait;
+    }
+
+    /* Secondary Icon / Action Buttons */
+    .btn-soft {
+      color: var(--ui-text);
+      border: 1px solid var(--ui-border);
+      background: transparent;
+      transition: background-color 0.2s ease, transform 0.15s ease, color 0.2s ease;
+    }
+
+    .btn-soft:hover {
+      background: rgba(128, 128, 128, 0.1);
+    }
+
+    .btn-soft:active {
+      transform: scale(0.94);
+    }
+
+    /* Color Swatch Styling */
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(128, 128, 128, 0.28);
+      cursor: pointer;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .swatch:hover {
+      transform: scale(1.12);
+    }
+
+    .swatch.active {
+      box-shadow: 0 0 0 2px var(--bg-color), 0 0 0 3.5px var(--crimson);
+      transform: scale(1.06);
+    }
+
+    /* Custom color picker wrapper */
+    .custom-color-wrap {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      overflow: hidden;
+      border: 1.5px solid rgba(128, 128, 128, 0.3);
+      background: conic-gradient(#ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6, #ef4444);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.18s ease;
+    }
+
+    .custom-color-wrap:hover {
+      transform: scale(1.12);
+    }
+
+    .custom-color-wrap input[type="color"] {
+      position: absolute;
+      inset: -6px;
+      width: 36px;
+      height: 36px;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    /* Result Card Animation */
+    #result-card {
+      opacity: 0;
+      transform: translate(-50%, -12px) scale(0.96);
+      pointer-events: none;
+      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #result-card.visible {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+      pointer-events: auto;
+    }
+
+    /* Subtle pulse for active tossing */
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+
+    .pulse-text {
+      animation: subtlePulse 1.2s ease-in-out infinite;
+    }
+
+    /* Toast notification */
+    #toast-msg {
+      opacity: 0;
+      transform: translate(-50%, 8px);
+      pointer-events: none;
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+
+    #toast-msg.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  </style>
+</head>
+<body>
+  <!-- Fullscreen 3D Interactive Canvas -->
+  <div id="canvas-container" aria-label="潮汕圣杯 3D 交互舞台"></div>
+
+  <!-- Top Minimal Header Bar -->
+  <header class="fixed top-0 left-0 right-0 z-20 pointer-events-none px-4 pt-4 sm:px-6 sm:pt-5 flex items-start justify-between gap-3">
+    <!-- Left Brand / Editorial Title -->
+    <div class="pointer-events-auto flex flex-col">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-[#c8161d]"></span>
+        <h1 class="font-serif-sc text-base sm:text-lg font-semibold tracking-widest">潮汕圣杯</h1>
+        <span class="hidden sm:inline-block text-[11px] tracking-widest uppercase opacity-45 ml-1">Bua Buei</span>
+      </div>
+      <p id="hint-subtitle" class="text-[11px] sm:text-xs opacity-55 mt-0.5 pl-4">
+        摇晃手机或点击投掷 · 拖动可调整视角
+      </p>
+    </div>
+
+    <!-- Right Status Cluster: Throw Counter + Audio + Motion -->
+    <div class="pointer-events-auto flex items-center gap-2">
+      <!-- Throw Count Pill -->
+      <div class="glass-panel rounded-full px-3.5 py-1.5 flex items-center gap-2 text-xs sm:text-sm" title="累计投掷次数">
+        <span class="opacity-60 text-[11px] sm:text-xs">投掷</span>
+        <span id="throw-count" class="font-semibold tabular-nums text-[#c8161d]">0</span>
+        <span class="opacity-60 text-[11px] sm:text-xs">次</span>
+      </div>
+
+      <!-- iOS Shake Permission Button (shown only when iOS requires explicit gesture permission) -->
+      <button id="btn-enable-shake" class="hidden glass-panel rounded-full px-3 py-1.5 text-xs font-medium text-[#c8161d] hover:opacity-85 active:scale-95 transition flex items-center gap-1.5" title="授权启用手机摇一摇">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="2" width="12" height="20" rx="2" ry="2"></rect>
+          <path d="M2 8l2 2-2 2"></path>
+          <path d="M22 8l-2 2 2 2"></path>
+        </svg>
+        <span>摇一摇</span>
+      </button>
+
+      <!-- Audio Mute/Unmute Toggle -->
+      <button id="btn-sound" class="glass-panel rounded-full w-9 h-9 flex items-center justify-center hover:opacity-85 active:scale-95 transition" aria-label="切换音效" title="开启/关闭木质碰撞音效">
+        <svg id="icon-sound-on" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="icon-sound-off" class="w-4 h-4 hidden opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Result Card (Appears cleanly after Shengbei settle) -->
+  <section id="result-card" class="fixed top-20 sm:top-22 left-1/2 z-20 w-[calc(100%-2rem)] max-w-sm glass-panel rounded-2xl px-5 py-4 text-center" aria-live="polite">
+    <div class="flex items-center justify-center gap-2.5 mb-1.5">
+      <span id="result-tag" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wider bg-[#c8161d]/10 text-[#c8161d]">一阴一阳</span>
+      <div id="result-faces" class="flex items-center gap-1.5 text-[11px] opacity-65"></div>
+    </div>
+    <h2 id="result-title" class="font-serif-sc text-2xl sm:text-3xl font-bold tracking-[0.22em] pl-[0.22em] text-[#c8161d]">圣杯</h2>
+    <p id="result-desc" class="text-xs sm:text-sm opacity-80 mt-1.5 leading-relaxed">这个事情可以做，顺遂可行</p>
+  </section>
+
+  <!-- Subtle Mid-Air Status Indicator -->
+  <div id="tossing-indicator" class="fixed top-20 left-1/2 -translate-x-1/2 z-10 pointer-events-none opacity-0 transition-opacity duration-200">
+    <span class="glass-panel rounded-full px-4 py-1.5 text-xs tracking-widest pulse-text">诚心请示中…</span>
+  </div>
+
+  <!-- Toast Message (Non-blocking alternative to alert) -->
+  <div id="toast-msg" class="fixed bottom-32 sm:bottom-24 left-1/2 z-30 glass-panel rounded-full px-4 py-2 text-xs font-medium whitespace-nowrap"></div>
+
+  <!-- Bottom Minimalist Floating UI Panel -->
+  <footer class="fixed bottom-3.5 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 w-[calc(100%-1.5rem)] max-w-3xl">
+    <div class="glass-panel rounded-3xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col lg:flex-row items-center justify-between gap-2.5 lg:gap-3">
+      <!-- Color Customization Cluster: Background + Shengbei Color -->
+      <div class="flex flex-wrap items-center justify-center lg:justify-start gap-x-4 gap-y-2 order-2 lg:order-1 w-full lg:w-auto px-0.5">
+        <!-- Background Color Controls -->
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] opacity-55 mr-0.5 whitespace-nowrap">背景</span>
+          <button class="swatch bg-swatch active" data-bg="#ffffff" style="background:#ffffff;" aria-label="纯白色背景" title="纯白"></button>
+          <button class="swatch bg-swatch" data-bg="#f7f4ef" style="background:#f7f4ef;" aria-label="宣纸米白背景" title="宣纸"></button>
+          <button class="swatch bg-swatch" data-bg="#fceaea" style="background:#fceaea;" aria-label="胭脂淡粉背景" title="淡绯"></button>
+          <button class="swatch bg-swatch" data-bg="#eef3f0" style="background:#eef3f0;" aria-label="竹青浅灰背景" title="素青"></button>
+          <button class="swatch bg-swatch" data-bg="#18181b" style="background:#18181b;" aria-label="墨黑深色背景" title="墨黑"></button>
+          <label class="custom-color-wrap" title="自定义背景颜色">
+            <input id="custom-bg-picker" type="color" value="#ffffff" aria-label="自定义背景色" />
+          </label>
+        </div>
+
+        <div class="hidden sm:block h-5 w-px bg-current opacity-10"></div>
+
+        <!-- Shengbei Lacquer Color Controls -->
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] opacity-55 mr-0.5 whitespace-nowrap">圣杯</span>
+          <button class="swatch cup-swatch active" data-cup="#cc181c" style="background:#cc181c;" aria-label="朱砂红圣杯" title="朱砂红"></button>
+          <button class="swatch cup-swatch" data-cup="#222226" style="background:#222226;" aria-label="乌木黑圣杯" title="乌木黑"></button>
+          <button class="swatch cup-swatch" data-cup="#1f6b52" style="background:#1f6b52;" aria-label="翠玉绿圣杯" title="翠玉绿"></button>
+          <button class="swatch cup-swatch" data-cup="#6d3524" style="background:#6d3524;" aria-label="沉香檀木圣杯" title="沉香檀"></button>
+          <button class="swatch cup-swatch" data-cup="#efe8db" style="background:#efe8db;" aria-label="月白瓷圣杯" title="月白瓷"></button>
+          <label class="custom-color-wrap" title="自定义圣杯颜色">
+            <input id="custom-cup-picker" type="color" value="#cc181c" aria-label="自定义圣杯颜色" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Divider on large screens -->
+      <div class="hidden lg:block h-7 w-px bg-current opacity-10 order-2"></div>
+
+      <!-- Action Buttons: Reset + Toss -->
+      <div class="flex items-center gap-2.5 order-1 lg:order-3 w-full lg:w-auto shrink-0">
+        <!-- Reset Button -->
+        <button id="btn-reset" class="btn-soft rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-medium flex items-center justify-center gap-1.5 shrink-0" title="复位视角、圣杯与计数">
+          <svg class="w-4 h-4 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>复位</span>
+        </button>
+
+        <!-- Primary Toss Button -->
+        <button id="btn-toss" class="btn-toss flex-1 lg:flex-initial rounded-2xl px-6 py-2.5 text-sm font-medium tracking-wider flex items-center justify-center gap-2 whitespace-nowrap">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a7.5 7.5 0 0 0 7.5 7.5c0 4.8-3.8 8.8-8.8 8.8A8.5 8.5 0 0 1 5 17.2a6.5 6.5 0 0 0 7-14.2z"></path>
+          </svg>
+          <span id="btn-toss-label">投掷圣杯</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * 潮汕圣杯 (Chaoshan Shengbei / Bua Buei) - 3D Interactive Physics Experience
+     * =========================================================================
+     * Architecture:
+     * 1. Procedural Studio Environment & Textures (Canvas2D -> THREE.Texture)
+     * 2. High-Resolution Parametric 3D Crescent Shengbei Geometry:
+     *      - Flat Face (+Y local normal) = 阴面 (Yin / Flat, inscribed with "诸✿事" / "顺✿遂")
+     *      - Convex Dome (-Y local normal) = 阳面 (Yang / Convex, smooth red lacquer + 4-leaf clover)
+     * 3. Cannon.js Rigid-Body Physics with Analytical Compound Sphere Geometry:
+     *      - Matches exact crescent silhouette, flat rim plane, and rounded rocking belly
+     *      - Ensures both flat-up (阴面) and convex-up (阳面) settle realistically
+     * 4. Procedural Wooden Impact Audio via Tone.js (formant resonance + click burst)
+     * 5. Shake Detection (DeviceMotion API) + Orbit Camera + Minimalist Adaptive UI
+     */
+
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // Configuration & State
+      // =========================================================================
+      const CONFIG = {
+        // Crescent geometry dimensions (world units)
+        halfLength: 1.52,
+        outerCenterX: -0.58,
+        innerCenterX: -3.15,
+        tipX: -0.42,
+        flatY: 0.17,
+        maxDepth: 0.54,
+
+        // Physics tuning
+        gravity: -26,
+        floorRestitution: 0.30,
+        pieceRestitution: 0.38,
+        floorFriction: 0.44,
+        pieceFriction: 0.34,
+
+        // Camera defaults (slightly tilted side-top-down perspective)
+        defaultCamera: {
+          theta: 0.24,      // Horizontal azimuth (radians, slight side angle)
+          phi: 0.50,        // Polar angle from +Y (radians, ~28.6° tilted top-down)
+          radius: 9.2
+        },
+
+        // Shake detection
+        shakeThreshold: 17.5,
+        shakeCooldownMs: 1100
+      };
+
+      const STATE = {
+        throwCount: 0,
+        isTossing: false,
+        settleFrames: 0,
+        tossStartTime: 0,
+        soundEnabled: true,
+        audioReady: false,
+        lastShakeTime: 0,
+        lastAccel: { x: 0, y: 0, z: 0, initialized: false },
+        shakeActive: false,
+        currentBg: '#ffffff',
+        currentCupColor: '#cc181c',
+        // Camera spherical orbit state
+        cam: {
+          theta: CONFIG.defaultCamera.theta,
+          phi: CONFIG.defaultCamera.phi,
+          radius: CONFIG.defaultCamera.radius,
+          targetTheta: CONFIG.defaultCamera.theta,
+          targetPhi: CONFIG.defaultCamera.phi,
+          targetRadius: CONFIG.defaultCamera.radius,
+          isDragging: false,
+          lastX: 0,
+          lastY: 0
+        }
+      };
+
+      // Scene & physics globals
+      let scene, camera, renderer, container;
+      let world, floorBody;
+      let shengbeiList = []; // Array of { mesh, body, id, lastSoundTime }
+      let wallBodies = [];
+      let clock;
+      // Reusable texture canvases & Three.js textures for instant live Shengbei color updates
+      let yinCanvas, yangCanvas, yinTexture, yangTexture;
+
+      // DOM elements
+      const el = {};
+
+      // =========================================================================
+      // Utility: Color Luminance, Shading & Toast Notification
+      // =========================================================================
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const full = clean.length === 3
+          ? clean.split('').map(c => c + c).join('')
+          : clean;
+        const num = parseInt(full, 16);
+        return {
+          r: (num >> 16) & 255,
+          g: (num >> 8) & 255,
+          b: num & 255
+        };
+      }
+
+      function rgbToHex(r, g, b) {
+        const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+        return '#' + [clamp(r), clamp(g), clamp(b)]
+          .map(v => v.toString(16).padStart(2, '0'))
+          .join('');
+      }
+
+      /**
+       * Shifts a hex color lighter (amount > 0) or darker (amount < 0) for lacquer depth
+       */
+      function shadeHexColor(hex, amount) {
+        const { r, g, b } = hexToRgb(hex);
+        if (amount >= 0) {
+          return rgbToHex(
+            r + (255 - r) * amount,
+            g + (255 - g) * amount,
+            b + (255 - b) * amount
+          );
+        }
+        const factor = 1 + amount;
+        return rgbToHex(r * factor, g * factor, b * factor);
+      }
+
+      function getColorLuminance(hex) {
+        const { r, g, b } = hexToRgb(hex);
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      }
+
+      function isColorDark(hex) {
+        return getColorLuminance(hex) < 0.48;
+      }
+
+      /**
+       * Returns the warm champagne gold print color matching the uploaded SVGs,
+       * or deepens to antique bronze-gold when the Shengbei lacquer is very light.
+       */
+      function getPrintInkColor(cupHex) {
+        return getColorLuminance(cupHex) > 0.68 ? '#8f6c30' : '#d5c18a';
+      }
+
+      let toastTimer = null;
+      function showToast(message) {
+        if (!el.toast) return;
+        el.toast.textContent = message;
+        el.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove('show');
+        }, 2200);
+      }
+
+      // =========================================================================
+      // Procedural Wooden Audio Engine (Tone.js)
+      // Synthesizes crisp lacquered rosewood/bamboo clack impacts without URLs
+      // =========================================================================
+      const WoodAudio = {
+        masterGain: null,
+        initialized: false,
+
+        async ensureStarted() {
+          try {
+            if (typeof Tone === 'undefined') return;
+            if (Tone.context.state !== 'running') {
+              await Tone.start();
+            }
+            if (!this.initialized) {
+              this.masterGain = new Tone.Gain(0.85).toDestination();
+              this.initialized = true;
+              STATE.audioReady = true;
+            }
+          } catch (err) {
+            // Silently ignore if browser blocks audio before gesture
+          }
+        },
+
+        /**
+         * Plays a velocity-sensitive wooden clack sound.
+         * @param {number} impactVelocity - Normal collision speed
+         * @param {boolean} isWoodOnWood - True when the two Shengbei strike each other
+         */
+        playImpact(impactVelocity, isWoodOnWood = false) {
+          if (!STATE.soundEnabled || !this.initialized) return;
+          if (impactVelocity < 0.55) return;
+
+          try {
+            const ctx = Tone.getContext().rawContext;
+            if (!ctx || ctx.state !== 'running') return;
+
+            const now = ctx.currentTime;
+            // Normalized impact intensity [0.08 .. 1.0]
+            const intensity = Math.min(1, Math.max(0.08, (impactVelocity - 0.5) / 10.5));
+            const pitchJitter = 0.93 + Math.random() * 0.15;
+
+            // Output envelope gain
+            const hitGain = ctx.createGain();
+            hitGain.gain.setValueAtTime(intensity * (isWoodOnWood ? 0.58 : 0.48), now);
+            hitGain.connect(this.masterGain.input || ctx.destination);
+
+            // 1. Hollow Wooden Formant Partials (creates authentic "笃/哒" wooden knock)
+            const baseFreq = (isWoodOnWood ? 740 : 540) * pitchJitter;
+            const partials = [
+              { ratio: 1.00, amp: 0.72, decay: 0.068 },
+              { ratio: 2.18, amp: 0.42, decay: 0.044 },
+              { ratio: 3.45, amp: 0.22, decay: 0.026 }
+            ];
+
+            partials.forEach((p) => {
+              const osc = ctx.createOscillator();
+              const g = ctx.createGain();
+              osc.type = 'triangle';
+              const fStart = baseFreq * p.ratio * 1.06;
+              const fEnd = baseFreq * p.ratio;
+              osc.frequency.setValueAtTime(fStart, now);
+              osc.frequency.exponentialRampToValueAtTime(fEnd, now + 0.014);
+
+              g.gain.setValueAtTime(0.0001, now);
+              g.gain.linearRampToValueAtTime(p.amp, now + 0.002);
+              g.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+
+              osc.connect(g);
+              g.connect(hitGain);
+              osc.start(now);
+              osc.stop(now + p.decay + 0.015);
+            });
+
+            // 2. Crisp Lacquer Surface Click Transient (short bandpass noise burst)
+            const noiseLen = Math.floor(ctx.sampleRate * 0.022);
+            const buffer = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < noiseLen; i++) {
+              data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (noiseLen * 0.22));
+            }
+
+            const noise = ctx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime((isWoodOnWood ? 2650 : 1950) * pitchJitter, now);
+            filter.Q.setValueAtTime(2.6, now);
+
+            const nGain = ctx.createGain();
+            nGain.gain.setValueAtTime(0.52 * intensity, now);
+            nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+
+            noise.connect(filter);
+            filter.connect(nGain);
+            nGain.connect(hitGain);
+            noise.start(now);
+          } catch (err) {
+            // Audio synthesis error fallback
+          }
+        }
+      };
+
+      // =========================================================================
+      // Procedural Studio Reflection Environment (for glossy red lacquer finish)
+      // =========================================================================
+      function createStudioEnvMap(rendererInstance) {
+        const pmrem = new THREE.PMREMGenerator(rendererInstance);
+        pmrem.compileEquirectangularShader();
+
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x2a1414);
+
+        // Soft studio ceiling & key softboxes for crisp lacquer specular streaks
+        const panelMatBright = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const panelMatWarm = new THREE.MeshBasicMaterial({ color: 0xffeae6 });
+        const panelMatSoft = new THREE.MeshBasicMaterial({ color: 0x9e7d7d });
+
+        // Overhead main softbox
+        const topBox = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), panelMatBright);
+        topBox.position.set(0, 8, 0);
+        topBox.rotation.x = Math.PI / 2;
+        envScene.add(topBox);
+
+        // Side elongated specular strip (gives the sleek poster-like glossy crescent highlight)
+        const leftStrip = new THREE.Mesh(new THREE.PlaneGeometry(5, 16), panelMatWarm);
+        leftStrip.position.set(-9, 3.5, 3);
+        leftStrip.lookAt(0, 0, 0);
+        envScene.add(leftStrip);
+
+        const rightStrip = new THREE.Mesh(new THREE.PlaneGeometry(4, 14), panelMatBright);
+        rightStrip.position.set(9, 4.5, -2);
+        rightStrip.lookAt(0, 0, 0);
+        envScene.add(rightStrip);
+
+        // Subtle fill light behind camera
+        const frontFill = new THREE.Mesh(new THREE.PlaneGeometry(10, 6), panelMatSoft);
+        frontFill.position.set(0, 2, 10);
+        frontFill.lookAt(0, 0, 0);
+        envScene.add(frontFill);
+
+        const envRT = pmrem.fromScene(envScene, 0.035);
+        pmrem.dispose();
+        return envRT.texture;
+      }
+
+      // =========================================================================
+      // Procedural Textures for Flat Face (阴面) & Convex Back (阳面)
+      // Faithfully reproduces uploaded "圣杯阴面.svg" & "圣杯阳面.svg" prints
+      // =========================================================================
+      const TEX_W = 1024;
+      const TEX_H = 2048;
+
+      /**
+       * Draws the subtle lacquered wood finish for any selected Shengbei color
+       */
+      function paintLacquerBase(ctx, width, height, baseHex, isConvex) {
+        const lightHex = shadeHexColor(baseHex, isConvex ? 0.12 : 0.08);
+        const darkHex = shadeHexColor(baseHex, isConvex ? -0.32 : -0.18);
+        const grainHex = shadeHexColor(baseHex, -0.55);
+
+        if (isConvex) {
+          const grad = ctx.createRadialGradient(
+            width * 0.36, height * 0.48, width * 0.06,
+            width * 0.38, height * 0.50, height * 0.44
+          );
+          grad.addColorStop(0, lightHex);
+          grad.addColorStop(0.55, baseHex);
+          grad.addColorStop(1, darkHex);
+          ctx.fillStyle = grad;
+        } else {
+          const grad = ctx.createLinearGradient(0, 0, width, height);
+          grad.addColorStop(0, lightHex);
+          grad.addColorStop(0.5, baseHex);
+          grad.addColorStop(1, darkHex);
+          ctx.fillStyle = grad;
+        }
+        ctx.fillRect(0, 0, width, height);
+
+        // Subtle organic wood grain beneath the glossy lacquer
+        ctx.save();
+        ctx.globalAlpha = 0.05;
+        ctx.strokeStyle = grainHex;
+        ctx.lineWidth = 2.2;
+        for (let i = 0; i < 64; i++) {
+          const x = (i / 64) * width;
+          const wobble = Math.sin(i * 1.7) * 16;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.bezierCurveTo(x + wobble, height * 0.33, x - wobble, height * 0.66, x + wobble * 0.4, height);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      /**
+       * Draws Flat Face (阴面) texture matching "圣杯阴面.svg":
+       * Clean geometric uppercase "CHAYUESHAN" running vertically bottom-to-top
+       */
+      function drawYinFlatTexture(canvas, baseHex) {
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width;
+        const H = canvas.height;
+        const { L, minX, maxX } = CrescentMath;
+        const aspectCorrection = ((2 * L) / H) / ((maxX - minX) / W);
+
+        paintLacquerBase(ctx, W, H, baseHex, false);
+
+        const inkColor = getPrintInkColor(baseHex);
+        const text = 'CHAYUESHAN';
+
+        // Center along the flat crescent spine (inner arc ~29%, outer arc ~100%)
+        const cx = W * 0.625;
+        const cy = H * 0.50;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        // Compensate UV aspect ratio BEFORE rotating so letters stay 1:1 isotropic
+        ctx.scale(aspectCorrection, 1);
+        // Rotate -90 deg CCW so text reads bottom-to-top exactly like "圣杯阴面.svg"
+        ctx.rotate(-Math.PI / 2);
+
+        ctx.fillStyle = inkColor;
+        ctx.font = '500 84px "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Manual kerning/tracking for cross-browser consistency
+        const tracking = 10;
+        const widths = Array.from(text).map((ch) => ctx.measureText(ch).width);
+        const totalWidth = widths.reduce((a, b) => a + b, 0) + tracking * (text.length - 1);
+
+        let cursorX = -totalWidth / 2;
+        for (let i = 0; i < text.length; i++) {
+          const w = widths[i];
+          ctx.fillText(text[i], cursorX + w / 2, 0);
+          cursorX += w + tracking;
+        }
+
+        ctx.restore();
+      }
+
+      /**
+       * Draws Convex Dome (阳面) texture matching "圣杯阳面_2.svg":
+       * Pure lacquered crescent surface with minimalist gold monoline illustration
+       * of raised hands tossing two Shengbei and three radiating dashes at the top
+       */
+      function drawYangConvexTexture(canvas, baseHex) {
+        const ctx = canvas.getContext('2d');
+        const W = canvas.width;
+        const H = canvas.height;
+        const { L, minX, maxX } = CrescentMath;
+        const aspectCorrection = ((2 * L) / H) / ((maxX - minX) / W);
+
+        paintLacquerBase(ctx, W, H, baseHex, true);
+
+        const inkColor = getPrintInkColor(baseHex);
+
+        // Center on the convex dome belly (outer arc at 0%, inner concave arc at ~71%)
+        const cx = W * 0.358;
+        const cy = H * 0.502;
+        const drawScale = 2.02;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(drawScale * aspectCorrection, drawScale);
+
+        ctx.strokeStyle = inkColor;
+        ctx.lineWidth = 5.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 1. Three radiating motion/sparkle dashes above the airborne Shengbei
+        ctx.beginPath();
+        // Left dash
+        ctx.moveTo(-11, -148);
+        ctx.lineTo(-13, -170);
+        // Center dash
+        ctx.moveTo(5, -147);
+        ctx.lineTo(11, -169);
+        // Right dash
+        ctx.moveTo(20, -138);
+        ctx.lineTo(33, -152);
+        ctx.stroke();
+
+        // 2. Upper floating crescent Shengbei (3D tilted cup with inner ridge line)
+        ctx.beginPath();
+        ctx.moveTo(-9, -129);
+        ctx.bezierCurveTo(-27, -112, -21, -83, 12, -79);
+        ctx.bezierCurveTo(18, -79, 19, -87, 12, -94);
+        ctx.bezierCurveTo(1, -104, -3, -116, -3, -126);
+        ctx.bezierCurveTo(-3, -131, -7, -132, -9, -129);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Inner bevel ridge curve inside the upper crescent
+        ctx.save();
+        ctx.lineWidth = 4.0;
+        ctx.beginPath();
+        ctx.moveTo(-8, -122);
+        ctx.bezierCurveTo(-13, -105, -6, -91, 11, -83);
+        ctx.stroke();
+        ctx.restore();
+
+        // 3. Lower floating crescent Shengbei (smooth curved moon silhouette)
+        ctx.beginPath();
+        ctx.moveTo(-15, -56);
+        ctx.bezierCurveTo(-30, -31, -10, 0, 21, -14);
+        ctx.bezierCurveTo(27, -17, 25, -25, 16, -26);
+        ctx.bezierCurveTo(-1, -28, -9, -40, -9, -52);
+        ctx.bezierCurveTo(-9, -58, -13, -59, -15, -56);
+        ctx.closePath();
+        ctx.stroke();
+
+        // 4. Left Hand (foreground, slender upward fingers & sweeping thumb)
+        ctx.beginPath();
+        // Outer back of hand rising to top finger
+        ctx.moveTo(-49, 127);
+        ctx.bezierCurveTo(-51, 93, -44, 53, -31, 21);
+        ctx.bezierCurveTo(-28, 16, -22, 18, -24, 26);
+        // Finger 1 -> Finger 2
+        ctx.lineTo(-30, 50);
+        ctx.moveTo(-29, 44);
+        ctx.bezierCurveTo(-23, 29, -15, 21, -13, 28);
+        ctx.bezierCurveTo(-12, 34, -18, 50, -23, 64);
+        // Finger 3
+        ctx.moveTo(-21, 59);
+        ctx.bezierCurveTo(-15, 45, -9, 39, -8, 46);
+        ctx.bezierCurveTo(-7, 53, -12, 66, -18, 79);
+        // Finger 4 -> palm notch -> sweeping curved thumb
+        ctx.moveTo(-16, 74);
+        ctx.bezierCurveTo(-11, 63, -7, 60, -8, 67);
+        ctx.bezierCurveTo(-9, 74, -14, 86, -15, 94);
+        ctx.bezierCurveTo(-7, 90, 2, 79, 10, 74);
+        ctx.bezierCurveTo(15, 71, 16, 78, 9, 85);
+        ctx.bezierCurveTo(-2, 97, -16, 110, -22, 136);
+        ctx.stroke();
+
+        // Left cuff / sleeve (open bottom trapezoid)
+        ctx.beginPath();
+        ctx.moveTo(-61, 160);
+        ctx.lineTo(-52, 125);
+        ctx.lineTo(-17, 138);
+        ctx.lineTo(-28, 171);
+        ctx.stroke();
+
+        // 5. Right Hand (slightly behind & to the right)
+        ctx.beginPath();
+        // Index finger peeking behind left thumb
+        ctx.moveTo(1, 76);
+        ctx.bezierCurveTo(1, 61, 4, 53, 8, 53);
+        ctx.bezierCurveTo(13, 53, 12, 71, 9, 92);
+        // Tall middle finger
+        ctx.moveTo(12, 61);
+        ctx.bezierCurveTo(14, 50, 18, 46, 22, 48);
+        ctx.bezierCurveTo(26, 50, 23, 73, 18, 96);
+        // Ring finger
+        ctx.moveTo(23, 63);
+        ctx.bezierCurveTo(27, 53, 32, 51, 35, 55);
+        ctx.bezierCurveTo(38, 60, 33, 80, 27, 100);
+        // Pinky finger flowing smoothly down outer right palm to wrist
+        ctx.moveTo(32, 82);
+        ctx.bezierCurveTo(38, 70, 44, 67, 46, 73);
+        ctx.bezierCurveTo(49, 82, 40, 107, 31, 125);
+        ctx.bezierCurveTo(27, 133, 25, 139, 24, 146);
+        ctx.stroke();
+
+        // Right cuff / sleeve
+        ctx.beginPath();
+        ctx.moveTo(-4, 148);
+        ctx.quadraticCurveTo(12, 151, 27, 145);
+        ctx.lineTo(28, 151);
+        ctx.moveTo(26, 146);
+        ctx.lineTo(21, 171);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function createShengbeiTextures(initialHex) {
+        yinCanvas = document.createElement('canvas');
+        yinCanvas.width = TEX_W;
+        yinCanvas.height = TEX_H;
+        drawYinFlatTexture(yinCanvas, initialHex);
+
+        yinTexture = new THREE.CanvasTexture(yinCanvas);
+        yinTexture.anisotropy = 8;
+        yinTexture.encoding = THREE.sRGBEncoding;
+
+        yangCanvas = document.createElement('canvas');
+        yangCanvas.width = TEX_W;
+        yangCanvas.height = TEX_H;
+        drawYangConvexTexture(yangCanvas, initialHex);
+
+        yangTexture = new THREE.CanvasTexture(yangCanvas);
+        yangTexture.anisotropy = 8;
+        yangTexture.encoding = THREE.sRGBEncoding;
+      }
+
+      // =========================================================================
+      // Parametric Crescent Math (Shared by Visual Mesh & Physics Compound Shape)
+      // =========================================================================
+      const CrescentMath = (() => {
+        const L = CONFIG.halfLength;
+        const cxOut = CONFIG.outerCenterX;
+        const cxIn = CONFIG.innerCenterX;
+        const tipX = CONFIG.tipX;
+
+        const rOut = Math.hypot(tipX - cxOut, L);
+        const rIn = Math.hypot(tipX - cxIn, L);
+
+        const maxW = (cxOut + rOut) - (cxIn + rIn);
+        const minX = tipX;
+        const maxX = cxOut + rOut;
+
+        function boundsAtZ(z) {
+          const zClamped = Math.max(-L, Math.min(L, z));
+          const xOut = cxOut + Math.sqrt(Math.max(0, rOut * rOut - zClamped * zClamped));
+          const xIn = cxIn + Math.sqrt(Math.max(0, rIn * rIn - zClamped * zClamped));
+          return {
+            xIn,
+            xOut,
+            width: Math.max(0, xOut - xIn),
+            xMid: (xIn + xOut) * 0.5
+          };
+        }
+
+        function domeDepthAt(width, sinThetaV) {
+          if (width <= 0.0001) return 0;
+          const sU = Math.pow(Math.min(1, width / maxW), 0.78);
+          const sV = Math.pow(Math.max(0, sinThetaV), 0.56);
+          return CONFIG.maxDepth * sU * sV;
+        }
+
+        // Precompute exact visual centroid (Center of Mass) so mesh & rigid body align 1:1
+        function computeCentroid() {
+          let sumX = 0, sumY = 0, sumZ = 0, totalWeight = 0;
+          const stepsU = 40;
+          const stepsV = 20;
+          for (let i = 0; i <= stepsU; i++) {
+            const z = -L + (2 * L * i) / stepsU;
+            const { xIn, xOut, width } = boundsAtZ(z);
+            if (width <= 0.001) continue;
+            for (let j = 0; j <= stepsV; j++) {
+              const v = j / stepsV;
+              const x = xIn + width * v;
+              const sinT = Math.sin(v * Math.PI);
+              const depth = domeDepthAt(width, sinT);
+              // Column volume weight = width * depth
+              const w = width * depth;
+              const yCenter = CONFIG.flatY - depth * 0.45;
+              sumX += x * w;
+              sumY += yCenter * w;
+              sumZ += z * w;
+              totalWeight += w;
+            }
+          }
+          return {
+            x: sumX / totalWeight,
+            y: sumY / totalWeight,
+            z: sumZ / totalWeight
+          };
+        }
+
+        const com = computeCentroid();
+
+        return {
+          L,
+          maxW,
+          minX,
+          maxX,
+          com,
+          boundsAtZ,
+          domeDepthAt
+        };
+      })();
+
+      // =========================================================================
+      // Build 3D Crescent Shengbei Visual Mesh (Flat Yin Face + Convex Yang Dome)
+      // =========================================================================
+      function createShengbeiMesh(envMap, flatTexture, convexTexture) {
+        const group = new THREE.Group();
+        const { L, minX, maxX, com, boundsAtZ, domeDepthAt } = CrescentMath;
+
+        const NU = 56; // Lengthwise subdivisions
+        const NV = 28; // Widthwise subdivisions
+        const spanX = maxX - minX;
+        const spanZ = 2 * L;
+
+        // -----------------------------------------------------------------------
+        // 1. Flat Top Face (阴面) with crisp bevel rim
+        // -----------------------------------------------------------------------
+        const flatPositions = [];
+        const flatNormals = [];
+        const flatUVs = [];
+        const flatIndices = [];
+
+        const bevelInset = 0.022;
+        const bevelDrop = 0.016;
+
+        for (let i = 0; i <= NU; i++) {
+          const u = -1 + (2 * i) / NU;
+          const z = L * Math.sin(u * Math.PI * 0.5);
+          const { xIn, xOut, width } = boundsAtZ(z);
+
+          for (let j = 0; j <= NV; j++) {
+            const v = j / NV;
+            // Cosine spacing puts extra vertices cleanly along the beveled perimeter
+            const t = 0.5 - 0.5 * Math.cos(v * Math.PI);
+            const x = xIn + width * t;
+
+            // Slight chamfer right on the perimeter edges (j=0 or j=NV or tips)
+            const edgeDist = Math.min(t, 1 - t) * width;
+            const tipFade = Math.min(1, width / 0.14);
+            const isRim = (j === 0 || j === NV || i === 0 || i === NU);
+            let y = CONFIG.flatY;
+            if (isRim) {
+              y = CONFIG.flatY - bevelDrop * tipFade;
+            } else if (edgeDist < bevelInset) {
+              const f = edgeDist / bevelInset;
+              y = CONFIG.flatY - bevelDrop * (1 - f) * tipFade;
+            }
+
+            flatPositions.push(x - com.x, y - com.y, z - com.z);
+            flatNormals.push(0, 1, 0);
+            // U: inner edge(0) -> outer arc(1); V: top tip z=-L(1) -> bottom tip z=+L(0)
+            flatUVs.push((x - minX) / spanX, 1 - (z + L) / spanZ);
+          }
+        }
+
+        const stride = NV + 1;
+        for (let i = 0; i < NU; i++) {
+          for (let j = 0; j < NV; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = i * stride + (j + 1);
+            const d = (i + 1) * stride + (j + 1);
+            // Winding (+Z) x (+X) = +Y (outward normal pointing up)
+            flatIndices.push(a, b, c);
+            flatIndices.push(b, d, c);
+          }
+        }
+
+        const flatGeo = new THREE.BufferGeometry();
+        flatGeo.setAttribute('position', new THREE.Float32BufferAttribute(flatPositions, 3));
+        flatGeo.setAttribute('normal', new THREE.Float32BufferAttribute(flatNormals, 3));
+        flatGeo.setAttribute('uv', new THREE.Float32BufferAttribute(flatUVs, 2));
+        flatGeo.setIndex(flatIndices);
+        flatGeo.computeVertexNormals();
+
+        const flatMat = new THREE.MeshStandardMaterial({
+          map: flatTexture,
+          color: 0xffffff,
+          roughness: 0.24,
+          metalness: 0.04,
+          envMap: envMap,
+          envMapIntensity: 0.95
+        });
+
+        const flatMesh = new THREE.Mesh(flatGeo, flatMat);
+        flatMesh.castShadow = true;
+        flatMesh.receiveShadow = true;
+        group.add(flatMesh);
+
+        // -----------------------------------------------------------------------
+        // 2. Convex Rounded Back (阳面) seamlessly joined to the beveled rim
+        // -----------------------------------------------------------------------
+        const domePositions = [];
+        const domeUVs = [];
+        const domeIndices = [];
+
+        for (let i = 0; i <= NU; i++) {
+          const u = -1 + (2 * i) / NU;
+          const z = L * Math.sin(u * Math.PI * 0.5);
+          const { xIn, xOut, width } = boundsAtZ(z);
+          const tipFade = Math.min(1, width / 0.14);
+
+          for (let j = 0; j <= NV; j++) {
+            const v = j / NV;
+            const thetaV = v * Math.PI;
+            const t = 0.5 - 0.5 * Math.cos(thetaV);
+            const x = xIn + width * t;
+
+            const sinV = Math.sin(thetaV);
+            const depth = domeDepthAt(width, sinV);
+            // Meet the flat face bevel cleanly at v=0 and v=1
+            const rimOffset = bevelDrop * tipFade * (1 - sinV);
+            const y = CONFIG.flatY - depth - rimOffset;
+
+            domePositions.push(x - com.x, y - com.y, z - com.z);
+            // Viewed when convex dome faces UP (outer arc on left, inner edge on right)
+            domeUVs.push(1 - (x - minX) / spanX, 1 - (z + L) / spanZ);
+          }
+        }
+
+        for (let i = 0; i < NU; i++) {
+          for (let j = 0; j < NV; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = i * stride + (j + 1);
+            const d = (i + 1) * stride + (j + 1);
+            // Winding (+X) x (+Z) = -Y (outward normal pointing downward/convex)
+            domeIndices.push(a, c, b);
+            domeIndices.push(c, d, b);
+          }
+        }
+
+        const domeGeo = new THREE.BufferGeometry();
+        domeGeo.setAttribute('position', new THREE.Float32BufferAttribute(domePositions, 3));
+        domeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(domeUVs, 2));
+        domeGeo.setIndex(domeIndices);
+        domeGeo.computeVertexNormals();
+
+        const domeMat = new THREE.MeshStandardMaterial({
+          map: convexTexture,
+          color: 0xffffff,
+          roughness: 0.17,
+          metalness: 0.06,
+          envMap: envMap,
+          envMapIntensity: 1.25
+        });
+
+        const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+        domeMesh.castShadow = true;
+        domeMesh.receiveShadow = true;
+        group.add(domeMesh);
+
+        return group;
+      }
+
+      // =========================================================================
+      // Build Matching Cannon.js Rigid Body (Compound Spheres for Zero-Glitch Physics)
+      // - Top plane of perimeter spheres sits exactly at y = FLAT_Y (crisp flat rest)
+      // - Bottom of belly spheres follows the exact dome curvature (authentic rocking)
+      // =========================================================================
+      function createShengbeiPhysicsBody(pieceMaterial, id) {
+        const { com, boundsAtZ, domeDepthAt } = CrescentMath;
+        const body = new CANNON.Body({
+          mass: 1.0,
+          material: pieceMaterial,
+          linearDamping: 0.12,
+          angularDamping: 0.18
+        });
+
+        const addSphere = (x, y, z, radius) => {
+          body.addShape(
+            new CANNON.Sphere(radius),
+            new CANNON.Vec3(x - com.x, y - com.y, z - com.z)
+          );
+        };
+
+        // 1. Primary Convex Belly Spheres along the spine (top tangent at FLAT_Y, bottom on exact dome)
+        const spineZs = [-1.24, -0.88, -0.44, 0.0, 0.44, 0.88, 1.24];
+        spineZs.forEach((z) => {
+          const { xMid, width } = boundsAtZ(z);
+          const depth = domeDepthAt(width, 1.0);
+          const r = Math.max(0.065, depth * 0.5);
+          addSphere(xMid, CONFIG.flatY - r, z, r);
+        });
+
+        // 2. Shoulder Belly Spheres (give realistic broad stability when resting flat-side up)
+        const shoulderZs = [-0.45, 0.0, 0.45];
+        shoulderZs.forEach((z) => {
+          const { xIn, xOut, width } = boundsAtZ(z);
+          [0.32, 0.68].forEach((t) => {
+            const x = xIn + width * t;
+            const sinV = Math.sin(Math.acos(1 - 2 * t));
+            const depth = domeDepthAt(width, sinV);
+            const r = Math.max(0.06, depth * 0.49);
+            addSphere(x, CONFIG.flatY - r, z, r);
+          });
+        });
+
+        // 3. Flat Rim Perimeter Spheres (outer arc, inner arc, tips - all flush with FLAT_Y)
+        const rimR = 0.072;
+        const rimZs = [-1.42, -1.05, -0.55, 0.0, 0.55, 1.05, 1.42];
+        rimZs.forEach((z) => {
+          const { xIn, xOut, width } = boundsAtZ(z);
+          if (width < rimR * 2.4) {
+            const rTip = Math.max(0.045, Math.min(rimR, width * 0.48));
+            addSphere((xIn + xOut) * 0.5, CONFIG.flatY - rTip, z, rTip);
+          } else {
+            // Outer rim sphere
+            addSphere(xOut - rimR * 1.15, CONFIG.flatY - rimR, z, rimR);
+            // Inner rim sphere
+            addSphere(xIn + rimR * 1.15, CONFIG.flatY - rimR, z, rimR);
+          }
+        });
+
+        // Attach velocity-sensitive wooden collision sound listener
+        body.shengbeiId = id;
+        body.lastSoundTime = 0;
+
+        body.addEventListener('collide', (e) => {
+          const now = performance.now();
+          if (now - body.lastSoundTime < 38) return;
+
+          const impactVel = Math.abs(e.contact.getImpactVelocityAlongNormal());
+          if (impactVel < 0.6) return;
+
+          const isWoodOnWood = e.body && e.body.shengbeiId !== undefined;
+          // Prevent duplicate double-triggers when piece 0 hits piece 1
+          if (isWoodOnWood && body.shengbeiId > e.body.shengbeiId) return;
+
+          body.lastSoundTime = now;
+          WoodAudio.playImpact(impactVel, isWoodOnWood);
+        });
+
+        return body;
+      }
+
+      // =========================================================================
+      // Scene, Lighting, Shadows & Physics World Initialization
+      // =========================================================================
+      function initSceneAndPhysics() {
+        container = document.getElementById('canvas-container');
+        clock = new THREE.Clock();
+
+        // 1. Three.js Scene & Renderer
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(STATE.currentBg);
+
+        const width = container.clientWidth || window.innerWidth;
+        const height = container.clientHeight || window.innerHeight;
+
+        camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+
+        renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          powerPreference: 'high-performance'
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(width, height);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.06;
+        container.appendChild(renderer.domElement);
+
+        // 2. Studio Environment Map & Crisp Gallery Lighting
+        const envMap = createStudioEnvMap(renderer);
+        scene.environment = envMap;
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+        scene.add(ambientLight);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xffe4e4, 0.35);
+        hemiLight.position.set(0, 12, 0);
+        scene.add(hemiLight);
+
+        // Main key directional light casting clean soft shadows on pure white floor
+        const keyLight = new THREE.DirectionalLight(0xfffaf8, 1.12);
+        keyLight.position.set(5.5, 13.5, 6.0);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.width = 2048;
+        keyLight.shadow.mapSize.height = 2048;
+        keyLight.shadow.camera.near = 2;
+        keyLight.shadow.camera.far = 30;
+        const shadowExtent = 7.5;
+        keyLight.shadow.camera.left = -shadowExtent;
+        keyLight.shadow.camera.right = shadowExtent;
+        keyLight.shadow.camera.top = shadowExtent;
+        keyLight.shadow.camera.bottom = -shadowExtent;
+        keyLight.shadow.bias = -0.0004;
+        keyLight.shadow.radius = 4;
+        scene.add(keyLight);
+
+        // Warm rim light from opposite back-left to accentuate red lacquer edges
+        const rimLight = new THREE.DirectionalLight(0xffe9e9, 0.55);
+        rimLight.position.set(-7, 6, -6);
+        scene.add(rimLight);
+
+        // 3. Seamless Shadow-Catcher Floor (stays pure white or matches any chosen bg color)
+        const floorGeo = new THREE.PlaneGeometry(40, 40);
+        const floorMat = new THREE.ShadowMaterial({ opacity: 0.16 });
+        const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+        floorMesh.rotation.x = -Math.PI / 2;
+        floorMesh.position.y = 0;
+        floorMesh.receiveShadow = true;
+        scene.add(floorMesh);
+
+        // 4. Cannon.js Physics World
+        world = new CANNON.World();
+        world.gravity.set(0, CONFIG.gravity, 0);
+        world.broadphase = new CANNON.NaiveBroadphase();
+        world.solver.iterations = 14;
+        world.allowSleep = false;
+
+        const floorPhysMat = new CANNON.Material('floor');
+        const piecePhysMat = new CANNON.Material('piece');
+
+        world.addContactMaterial(new CANNON.ContactMaterial(floorPhysMat, piecePhysMat, {
+          friction: CONFIG.floorFriction,
+          restitution: CONFIG.floorRestitution,
+          contactEquationStiffness: 1e7,
+          contactEquationRelaxation: 3
+        }));
+
+        world.addContactMaterial(new CANNON.ContactMaterial(piecePhysMat, piecePhysMat, {
+          friction: CONFIG.pieceFriction,
+          restitution: CONFIG.pieceRestitution,
+          contactEquationStiffness: 1e7,
+          contactEquationRelaxation: 3
+        }));
+
+        // Ground plane at y = 0
+        floorBody = new CANNON.Body({ mass: 0, material: floorPhysMat });
+        floorBody.addShape(new CANNON.Plane());
+        floorBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+        world.addBody(floorBody);
+
+        // Invisible arena boundary walls so Shengbei never escape viewport
+        updateBoundaryWalls(floorPhysMat);
+
+        // 5. Create the Two Chaoshan Shengbei (Left & Right) sharing the uploaded SVG prints
+        createShengbeiTextures(STATE.currentCupColor);
+
+        for (let id = 0; id < 2; id++) {
+          const mesh = createShengbeiMesh(envMap, yinTexture, yangTexture);
+          scene.add(mesh);
+
+          const body = createShengbeiPhysicsBody(piecePhysMat, id);
+          world.addBody(body);
+
+          shengbeiList.push({ mesh, body, id });
+        }
+
+        // Position in initial iconic showcase pose (left: 阳面, right: 阴面)
+        setInitialShowcasePose();
+        updateResponsiveCameraDistance(true);
+      }
+
+      /**
+       * Keeps invisible bounding planes scaled nicely to screen aspect ratio
+       */
+      function updateBoundaryWalls(material) {
+        wallBodies.forEach((w) => world.removeBody(w));
+        wallBodies = [];
+
+        const aspect = (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight);
+        const boundX = aspect < 0.85 ? 2.65 : 4.2;
+        const boundZ = aspect < 0.85 ? 3.55 : 3.2;
+
+        const wallDefs = [
+          { pos: [boundX, 0, 0], axis: [0, 1, 0], angle: -Math.PI / 2 },  // +X
+          { pos: [-boundX, 0, 0], axis: [0, 1, 0], angle: Math.PI / 2 },  // -X
+          { pos: [0, 0, boundZ], axis: [0, 1, 0], angle: Math.PI },       // +Z
+          { pos: [0, 0, -boundZ], axis: [0, 1, 0], angle: 0 }             // -Z
+        ];
+
+        wallDefs.forEach((def) => {
+          const wBody = new CANNON.Body({ mass: 0, material });
+          wBody.addShape(new CANNON.Plane());
+          wBody.position.set(def.pos[0], def.pos[1], def.pos[2]);
+          wBody.quaternion.setFromAxisAngle(
+            new CANNON.Vec3(def.axis[0], def.axis[1], def.axis[2]),
+            def.angle
+          );
+          world.addBody(wBody);
+          wallBodies.push(wBody);
+        });
+      }
+
+      /**
+       * Places the two Shengbei in the clean paired crescent layout inspired by the poster:
+       * Left piece: Convex side UP (阳面朝上, flat base resting cleanly on floor)
+       * Right piece: Flat side UP (阴面朝上, resting gently on curved back)
+       */
+      function setInitialShowcasePose() {
+        const { com } = CrescentMath;
+        const flatRestY = (CONFIG.flatY - com.y) + 0.01;
+        const convexRestY = (CONFIG.maxDepth - (CONFIG.flatY - com.y)) + 0.02;
+
+        // Left crescent: Convex side UP (rotated PI around Z so -Y faces +Y)
+        const left = shengbeiList[0];
+        left.body.velocity.set(0, 0, 0);
+        left.body.angularVelocity.set(0, 0, 0);
+        left.body.position.set(-1.12, flatRestY, 0.02);
+        const qLeft = new CANNON.Quaternion();
+        qLeft.setFromEuler(0, 0.06, Math.PI);
+        left.body.quaternion.copy(qLeft);
+
+        // Right crescent: Flat side UP (local +Y faces +Y, inscribed "顺✿遂" facing viewer)
+        const right = shengbeiList[1];
+        right.body.velocity.set(0, 0, 0);
+        right.body.angularVelocity.set(0, 0, 0);
+        right.body.position.set(1.12, convexRestY, -0.02);
+        const qRight = new CANNON.Quaternion();
+        qRight.setFromEuler(0, -0.06, 0);
+        right.body.quaternion.copy(qRight);
+
+        syncVisualsToPhysics();
+      }
+
+      function syncVisualsToPhysics() {
+        shengbeiList.forEach(({ mesh, body }) => {
+          mesh.position.copy(body.position);
+          mesh.quaternion.copy(body.quaternion);
+        });
+      }
+
+      // =========================================================================
+      // Responsive Camera Framing & Orbit Control
+      // =========================================================================
+      function updateResponsiveCameraDistance(immediate = false) {
+        const w = container.clientWidth || window.innerWidth;
+        const h = container.clientHeight || window.innerHeight;
+        const aspect = w / h;
+
+        // Portrait mobile needs slightly wider distance so both Shengbei fit comfortably
+        const idealRadius = aspect < 0.75 ? 11.4 : aspect < 1.1 ? 9.8 : 8.8;
+        STATE.cam.targetRadius = idealRadius;
+        if (immediate) {
+          STATE.cam.radius = idealRadius;
+        }
+      }
+
+      function updateCameraTransform() {
+        // Smooth damping for orbital drag and reset transitions
+        const damp = 0.14;
+        STATE.cam.theta += (STATE.cam.targetTheta - STATE.cam.theta) * damp;
+        STATE.cam.phi += (STATE.cam.targetPhi - STATE.cam.phi) * damp;
+        STATE.cam.radius += (STATE.cam.targetRadius - STATE.cam.radius) * damp;
+
+        const r = STATE.cam.radius;
+        const sinPhi = Math.sin(STATE.cam.phi);
+        const x = r * sinPhi * Math.sin(STATE.cam.theta);
+        const y = r * Math.cos(STATE.cam.phi);
+        const z = r * sinPhi * Math.cos(STATE.cam.theta);
+
+        camera.position.set(x, y, z);
+        camera.lookAt(0, 0.18, 0);
+      }
+
+      // =========================================================================
+      // Core Interaction: Toss Shengbei with Realistic 3D Physics
+      // =========================================================================
+      function tossShengbei(source = 'button') {
+        if (STATE.isTossing) return;
+
+        WoodAudio.ensureStarted();
+
+        STATE.isTossing = true;
+        STATE.settleFrames = 0;
+        STATE.tossStartTime = performance.now();
+        STATE.throwCount += 1;
+
+        // Update UI state
+        el.throwCount.textContent = STATE.throwCount;
+        el.resultCard.classList.remove('visible');
+        el.tossingIndicator.style.opacity = '1';
+        el.btnToss.disabled = true;
+        el.btnTossLabel.textContent = '掷杯中…';
+
+        // Subtle tactile haptic feedback on supported mobile devices
+        if (navigator.vibrate) {
+          try { navigator.vibrate(25); } catch (_) {}
+        }
+
+        // Launch both Shengbei into the air with natural hand-tossed physics
+        const spreadX = 0.72 + Math.random() * 0.25;
+        shengbeiList.forEach(({ body }, idx) => {
+          const side = idx === 0 ? -1 : 1;
+
+          // Lift cleanly above floor & slightly inward so they arc gracefully
+          body.position.set(
+            side * spreadX + (Math.random() - 0.5) * 0.3,
+            1.45 + Math.random() * 0.45,
+            (Math.random() - 0.5) * 0.55
+          );
+
+          // Random initial 3D orientation (guarantees unbiased fair physical toss)
+          const qRand = new CANNON.Quaternion();
+          qRand.setFromEuler(
+            Math.random() * Math.PI * 2,
+            Math.random() * Math.PI * 2,
+            Math.random() * Math.PI * 2
+          );
+          body.quaternion.copy(qRand);
+
+          // Upward toss velocity + gentle horizontal drift
+          const vx = -side * (0.4 + Math.random() * 1.1) + (Math.random() - 0.5) * 1.6;
+          const vy = 8.8 + Math.random() * 2.8;
+          const vz = (Math.random() - 0.5) * 2.4;
+          body.velocity.set(vx, vy, vz);
+
+          // Strong realistic tumbling spin across all 3 axes
+          body.angularVelocity.set(
+            (Math.random() > 0.5 ? 1 : -1) * (9 + Math.random() * 10),
+            (Math.random() - 0.5) * 10,
+            (Math.random() > 0.5 ? 1 : -1) * (8 + Math.random() * 10)
+          );
+        });
+
+        // Subtle initial release wooden click when the two pieces separate in hand
+        WoodAudio.playImpact(3.2, true);
+      }
+
+      /**
+       * Evaluates whether each Shengbei settled with its Flat Face (阴面) or Convex Face (阳面) UP.
+       * Local +Y vector is the Flat Face normal (阴面).
+       */
+      function evaluateOutcome() {
+        let yinCount = 0;  // Flat side facing UP
+        let yangCount = 0; // Convex side facing UP
+        const faces = [];
+
+        const localFlatNormal = new THREE.Vector3(0, 1, 0);
+
+        shengbeiList.forEach(({ mesh }) => {
+          const worldNormal = localFlatNormal.clone().applyQuaternion(mesh.quaternion);
+          if (worldNormal.y >= 0) {
+            yinCount += 1;
+            faces.push('阴面(平)');
+          } else {
+            yangCount += 1;
+            faces.push('阳面(凸)');
+          }
+        });
+
+        let title, tag, desc, accentColor;
+
+        if (yinCount === 1 && yangCount === 1) {
+          // 一阴一阳 -> 圣杯
+          title = '圣杯';
+          tag = '一阴一阳 · 准';
+          desc = '一平一凸，这个事情可以做，顺遂可行。';
+          accentColor = '#c8161d';
+        } else if (yinCount === 2) {
+          // 两面都是阴面 -> 阴杯
+          title = '阴杯';
+          tag = '双阴面 · 缓';
+          desc = '两面皆为平面朝上，目前想的事情不适合进行，建议暂缓。';
+          accentColor = '#52525b';
+        } else {
+          // 两面都是阳面 -> 笑杯
+          title = '笑杯';
+          tag = '双阳面 · 思';
+          desc = '两面皆为凸面朝上，事情还需要考虑一下，可以再次请示。';
+          accentColor = '#d97706';
+        }
+
+        // Render result card
+        el.resultTitle.textContent = title;
+        el.resultTitle.style.color = accentColor;
+        el.resultTag.textContent = tag;
+        el.resultTag.style.color = accentColor;
+        el.resultTag.style.backgroundColor = `${accentColor}1a`;
+        el.resultDesc.textContent = desc;
+        el.resultFaces.innerHTML = faces
+          .map(f => `<span class="px-1.5 py-0.5 rounded bg-current/5 border border-current/10">${f}</span>`)
+          .join('');
+
+        el.tossingIndicator.style.opacity = '0';
+        el.resultCard.classList.add('visible');
+        el.btnToss.disabled = false;
+        el.btnTossLabel.textContent = '投掷圣杯';
+        STATE.isTossing = false;
+      }
+
+      /**
+       * Checks every physics frame if both Shengbei have come to rest after a toss
+       */
+      function checkTossSettlement() {
+        if (!STATE.isTossing) return;
+
+        const elapsed = performance.now() - STATE.tossStartTime;
+        if (elapsed < 700) return;
+
+        let allStill = true;
+        const localUp = new THREE.Vector3(0, 1, 0);
+
+        for (let i = 0; i < shengbeiList.length; i++) {
+          const { body, mesh } = shengbeiList[i];
+          const linSpeed = body.velocity.length();
+          const angSpeed = body.angularVelocity.length();
+
+          // If perched nearly vertically on an edge, apply tiny natural gravity nudge
+          if (linSpeed < 0.2 && angSpeed < 0.25) {
+            const wy = localUp.clone().applyQuaternion(mesh.quaternion).y;
+            if (Math.abs(wy) < 0.22) {
+              body.angularVelocity.z += (Math.random() > 0.5 ? 1 : -1) * 1.8;
+              allStill = false;
+              continue;
+            }
+          }
+
+          if (linSpeed > 0.09 || angSpeed > 0.14 || body.position.y > 0.85) {
+            allStill = false;
+          }
+        }
+
+        if (allStill) {
+          STATE.settleFrames += 1;
+          if (STATE.settleFrames >= 22) {
+            evaluateOutcome();
+          }
+        } else {
+          STATE.settleFrames = 0;
+        }
+
+        // Safety fallback timeout so result always resolves smoothly
+        if (elapsed > 5200) {
+          evaluateOutcome();
+        }
+      }
+
+      // =========================================================================
+      // Reset Scene, Camera, Result & Counter
+      // =========================================================================
+      function resetAll() {
+        STATE.isTossing = false;
+        STATE.settleFrames = 0;
+        STATE.throwCount = 0;
+
+        el.throwCount.textContent = '0';
+        el.resultCard.classList.remove('visible');
+        el.tossingIndicator.style.opacity = '0';
+        el.btnToss.disabled = false;
+        el.btnTossLabel.textContent = '投掷圣杯';
+
+        // Smoothly reset camera to initial slightly tilted side-top-down perspective
+        STATE.cam.targetTheta = CONFIG.defaultCamera.theta;
+        STATE.cam.targetPhi = CONFIG.defaultCamera.phi;
+        updateResponsiveCameraDistance(false);
+
+        setInitialShowcasePose();
+        showToast('已复位视角与圣杯');
+      }
+
+      // =========================================================================
+      // Background Color Theme Switcher
+      // =========================================================================
+      function setBackgroundColor(hex) {
+        STATE.currentBg = hex;
+        document.documentElement.style.setProperty('--bg-color', hex);
+        if (scene) {
+          scene.background = new THREE.Color(hex);
+        }
+
+        // Automatically adapt minimalist UI contrast for light/dark backgrounds
+        const dark = isColorDark(hex);
+        document.body.classList.toggle('dark-ui', dark);
+
+        // Adjust floor shadow opacity slightly on dark backgrounds
+        scene.traverse((obj) => {
+          if (obj.isMesh && obj.material && obj.material.isShadowMaterial) {
+            obj.material.opacity = dark ? 0.42 : 0.16;
+          }
+        });
+
+        // Update active swatch state
+        document.querySelectorAll('.bg-swatch').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.bg.toLowerCase() === hex.toLowerCase());
+        });
+      }
+
+      // =========================================================================
+      // Shengbei Lacquer Color Switcher (Redraws textures live with zero leaks)
+      // =========================================================================
+      let cupColorRaf = null;
+      function setShengbeiColor(hex) {
+        STATE.currentCupColor = hex;
+
+        // Update active swatch state
+        document.querySelectorAll('.cup-swatch').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.cup.toLowerCase() === hex.toLowerCase());
+        });
+
+        if (!yinCanvas || !yangCanvas) return;
+
+        // Throttle rapid color-picker drags cleanly to animation frames
+        if (cupColorRaf) cancelAnimationFrame(cupColorRaf);
+        cupColorRaf = requestAnimationFrame(() => {
+          drawYinFlatTexture(yinCanvas, hex);
+          drawYangConvexTexture(yangCanvas, hex);
+          if (yinTexture) yinTexture.needsUpdate = true;
+          if (yangTexture) yangTexture.needsUpdate = true;
+          cupColorRaf = null;
+        });
+      }
+
+      // =========================================================================
+      // Mobile Shake Detection (DeviceMotion API with iOS 13+ Permission Handling)
+      // =========================================================================
+      function handleDeviceMotion(event) {
+        const acc = event.accelerationIncludingGravity || event.acceleration;
+        if (!acc || (acc.x === null && acc.y === null && acc.z === null)) return;
+
+        const x = acc.x || 0;
+        const y = acc.y || 0;
+        const z = acc.z || 0;
+
+        if (!STATE.lastAccel.initialized) {
+          STATE.lastAccel = { x, y, z, initialized: true };
+          return;
+        }
+
+        const dx = Math.abs(x - STATE.lastAccel.x);
+        const dy = Math.abs(y - STATE.lastAccel.y);
+        const dz = Math.abs(z - STATE.lastAccel.z);
+        const delta = dx + dy + dz;
+
+        STATE.lastAccel.x = x;
+        STATE.lastAccel.y = y;
+        STATE.lastAccel.z = z;
+
+        const now = performance.now();
+        if (delta > CONFIG.shakeThreshold && (now - STATE.lastShakeTime) > CONFIG.shakeCooldownMs) {
+          STATE.lastShakeTime = now;
+          tossShengbei('shake');
+        }
+      }
+
+      function initShakeDetection() {
+        if (typeof window.DeviceMotionEvent === 'undefined') return;
+
+        // iOS 13+ requires explicit user gesture permission for motion sensors
+        if (typeof DeviceMotionEvent.requestPermission === 'function') {
+          el.btnEnableShake.classList.remove('hidden');
+          el.btnEnableShake.addEventListener('click', async () => {
+            await WoodAudio.ensureStarted();
+            try {
+              const response = await DeviceMotionEvent.requestPermission();
+              if (response === 'granted') {
+                window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
+                STATE.shakeActive = true;
+                el.btnEnableShake.classList.add('hidden');
+                showToast('已开启摇一摇投掷');
+              } else {
+                showToast('未授予动作传感器权限，可点击按钮投掷');
+              }
+            } catch (err) {
+              showToast('当前环境不支持摇一摇，请点击按钮投掷');
+            }
+          });
+        } else {
+          // Android & standard browsers
+          window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
+          STATE.shakeActive = true;
+        }
+      }
+
+      // =========================================================================
+      // Input & Event Listeners (Mouse/Touch Camera Orbit + UI Controls)
+      // =========================================================================
+      function initEvents() {
+        // Mouse orbit controls on 3D canvas
+        container.addEventListener('mousedown', (e) => {
+          STATE.cam.isDragging = true;
+          STATE.cam.lastX = e.clientX;
+          STATE.cam.lastY = e.clientY;
+          WoodAudio.ensureStarted();
+        });
+
+        window.addEventListener('mousemove', (e) => {
+          if (!STATE.cam.isDragging) return;
+          const dx = e.clientX - STATE.cam.lastX;
+          const dy = e.clientY - STATE.cam.lastY;
+          STATE.cam.lastX = e.clientX;
+          STATE.cam.lastY = e.clientY;
+
+          STATE.cam.targetTheta -= dx * 0.0075;
+          STATE.cam.targetPhi = Math.max(0.12, Math.min(1.32, STATE.cam.targetPhi - dy * 0.0065));
+        });
+
+        window.addEventListener('mouseup', () => {
+          STATE.cam.isDragging = false;
+        });
+
+        // Mouse wheel zoom
+        container.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          STATE.cam.targetRadius = Math.max(5.5, Math.min(15.5, STATE.cam.targetRadius + e.deltaY * 0.006));
+        }, { passive: false });
+
+        // Touch orbit controls on 3D canvas
+        let touchPinchDist = null;
+        container.addEventListener('touchstart', (e) => {
+          WoodAudio.ensureStarted();
+          if (e.touches.length === 1) {
+            STATE.cam.isDragging = true;
+            STATE.cam.lastX = e.touches[0].clientX;
+            STATE.cam.lastY = e.touches[0].clientY;
+            touchPinchDist = null;
+          } else if (e.touches.length === 2) {
+            STATE.cam.isDragging = false;
+            touchPinchDist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+          }
+        }, { passive: true });
+
+        container.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 1 && STATE.cam.isDragging) {
+            const dx = e.touches[0].clientX - STATE.cam.lastX;
+            const dy = e.touches[0].clientY - STATE.cam.lastY;
+            STATE.cam.lastX = e.touches[0].clientX;
+            STATE.cam.lastY = e.touches[0].clientY;
+
+            STATE.cam.targetTheta -= dx * 0.0085;
+            STATE.cam.targetPhi = Math.max(0.12, Math.min(1.32, STATE.cam.targetPhi - dy * 0.007));
+          } else if (e.touches.length === 2 && touchPinchDist !== null) {
+            const dist = Math.hypot(
+              e.touches[0].clientX - e.touches[1].clientX,
+              e.touches[0].clientY - e.touches[1].clientY
+            );
+            const delta = touchPinchDist - dist;
+            touchPinchDist = dist;
+            STATE.cam.targetRadius = Math.max(5.8, Math.min(15.5, STATE.cam.targetRadius + delta * 0.02));
+          }
+        }, { passive: true });
+
+        container.addEventListener('touchend', () => {
+          STATE.cam.isDragging = false;
+          touchPinchDist = null;
+        }, { passive: true });
+
+        // Primary Toss Button
+        el.btnToss.addEventListener('click', () => {
+          tossShengbei('button');
+        });
+
+        // Reset Button
+        el.btnReset.addEventListener('click', () => {
+          WoodAudio.ensureStarted();
+          resetAll();
+        });
+
+        // Sound Toggle
+        el.btnSound.addEventListener('click', () => {
+          STATE.soundEnabled = !STATE.soundEnabled;
+          el.iconSoundOn.classList.toggle('hidden', !STATE.soundEnabled);
+          el.iconSoundOff.classList.toggle('hidden', STATE.soundEnabled);
+          if (STATE.soundEnabled) {
+            WoodAudio.ensureStarted();
+            showToast('音效已开启');
+          } else {
+            showToast('音效已静音');
+          }
+        });
+
+        // Background Color Swatches
+        document.querySelectorAll('.bg-swatch').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const hex = btn.dataset.bg;
+            el.customBgPicker.value = hex;
+            setBackgroundColor(hex);
+          });
+        });
+
+        // Custom Background Color Picker
+        el.customBgPicker.addEventListener('input', (e) => {
+          setBackgroundColor(e.target.value);
+        });
+
+        // Shengbei Color Swatches
+        document.querySelectorAll('.cup-swatch').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const hex = btn.dataset.cup;
+            el.customCupPicker.value = hex;
+            setShengbeiColor(hex);
+          });
+        });
+
+        // Custom Shengbei Color Picker
+        el.customCupPicker.addEventListener('input', (e) => {
+          setShengbeiColor(e.target.value);
+        });
+
+        // Keyboard Shortcuts (Space to toss, R to reset)
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'Space' && !e.repeat) {
+            e.preventDefault();
+            tossShengbei('keyboard');
+          } else if (e.key.toLowerCase() === 'r' && !e.repeat) {
+            resetAll();
+          }
+        });
+
+        // Responsive Window Resize
+        window.addEventListener('resize', () => {
+          const w = container.clientWidth || window.innerWidth;
+          const h = container.clientHeight || window.innerHeight;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+          updateResponsiveCameraDistance(false);
+        });
+      }
+
+      // =========================================================================
+      // Main Animation & Fixed-Timestep Physics Loop
+      // =========================================================================
+      function animate() {
+        requestAnimationFrame(animate);
+
+        const dt = Math.min(clock.getDelta(), 0.05);
+        world.step(1 / 60, dt, 4);
+
+        syncVisualsToPhysics();
+        checkTossSettlement();
+        updateCameraTransform();
+
+        renderer.render(scene, camera);
+      }
+
+      // =========================================================================
+      // Bootstrap on Window Load
+      // =========================================================================
+      window.onload = function () {
+        try {
+          el.throwCount = document.getElementById('throw-count');
+          el.resultCard = document.getElementById('result-card');
+          el.resultTag = document.getElementById('result-tag');
+          el.resultFaces = document.getElementById('result-faces');
+          el.resultTitle = document.getElementById('result-title');
+          el.resultDesc = document.getElementById('result-desc');
+          el.tossingIndicator = document.getElementById('tossing-indicator');
+          el.toast = document.getElementById('toast-msg');
+          el.btnToss = document.getElementById('btn-toss');
+          el.btnTossLabel = document.getElementById('btn-toss-label');
+          el.btnReset = document.getElementById('btn-reset');
+          el.btnSound = document.getElementById('btn-sound');
+          el.iconSoundOn = document.getElementById('icon-sound-on');
+          el.iconSoundOff = document.getElementById('icon-sound-off');
+          el.btnEnableShake = document.getElementById('btn-enable-shake');
+          el.customBgPicker = document.getElementById('custom-bg-picker');
+          el.customCupPicker = document.getElementById('custom-cup-picker');
+
+          initSceneAndPhysics();
+          initEvents();
+          initShakeDetection();
+          animate();
+        } catch (err) {
+          console.error('Initialization failed:', err);
+          showToast('3D 场景初始化遇到问题，请刷新重试');
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
